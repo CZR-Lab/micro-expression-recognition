@@ -1,0 +1,51 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>导入视频分析</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:24px;font:16px/1.55 "Microsoft YaHei",sans-serif;background:#eff3f2;color:#173a3a}header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:24px}h2{font-size:18px}section,details{background:white;border:1px solid #d4dfdc;border-radius:12px;padding:16px;margin:12px 0}button,select,input{font:inherit;max-width:100%}button,select{padding:5px 9px}a{color:#007568}canvas{width:100%;height:340px;object-fit:contain;background:#192529;border-radius:8px}input[type=range]{width:100%}.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}#msg{display:block;margin-top:8px}td,th{padding:4px;text-align:center}table{font-size:14px}@media(max-width:760px){.grid{display:block}body{padding:12px}}
+</style>
+<header><h1>导入视频分析</h1><a href="index.html">查看课程样本</a></header>
+<section><div class="row"><input type="file" id="file" accept="video/*,.avi,.mkv"><button id="run">分析视频</button></div><output id="msg" aria-live="polite">选择单人正面短视频，最多 3000 帧、150 MiB。</output></section>
+<div class="grid" id="viewer" hidden style="display:none"><section><canvas id="screen" width="256" height="256"></canvas><output id="position"></output><input id="seek" type="range" min="0" value="0"><div class="row"><button id="back">上一帧</button><button id="play">播放</button><button id="next">下一帧</button><label><input type="checkbox" checked id="overlay">关键点与区域</label></div></section>
+<section><h2>自动候选区间</h2><select id="clips" aria-label="候选区间"></select><p id="bounds"></p><h2>六类表情预测</h2><select id="model"><option value="fusion8">八时刻融合</option><option value="trees">极端随机树</option></select><p id="scores"></p><h2>面部动作线索</h2><div id="actions"></div><small>动作供逐帧复核，无法据此判定陈述真假。</small></section></div>
+<details><summary>课程测试集指标与混淆矩阵</summary><article id="stats"></article></details>
+<script src="analysis.js"></script><script>
+const el=id=>document.getElementById(id);let result,timer,serial=0;
+function stop(){clearInterval(timer);timer=null;el('play').textContent='播放'}
+function draw(){
+ const i=Number(el('seek').value),key=++serial,im=new Image();
+ el('position').textContent='第 '+(i+1)+' / '+result.frames.length+' 帧 · '+(i/result.fps).toFixed(2)+' 秒'+(result.points[i].length?'':' · 未取得单人关键点');
+ im.onload=()=>{if(key!==serial)return;const ctx=el('screen').getContext('2d');ctx.drawImage(im,0,0);
+ if(el('overlay').checked&&result.points[i].length){ctx.strokeStyle='#53dfcb';for(const [x,y,u,v] of Object.values(result.boxes))ctx.strokeRect(x,y,u-x,v-y);
+ ctx.fillStyle='#ffda66';for(const [x,y] of result.points[i])ctx.fillRect(x-1,y-1,2,2)}};
+ im.src='data:image/jpeg;base64,'+result.frames[i];
+}
+function jump(i){stop();el('seek').value=i;draw()}
+function benchmark(){
+ const mat=data.matrix[el('model').value],diag=mat.reduce((a,row,i)=>a+row[i],0),n=mat.flat().reduce((a,b)=>a+b,0);
+ const f=mat.reduce((sum,row,i)=>sum+2*row[i]/(row.reduce((a,b)=>a+b,0)+mat.reduce((a,r)=>a+r[i],0)),0)/mat.length;
+ const names=Object.values(data.labels);el('stats').innerHTML='<p>人工裁剪短片 '+n+' 段 · 准确率 '+(100*diag/n).toFixed(2)+'% · 宏平均 F1 '+(100*f).toFixed(2)+'%</p><table><tr><th>真实／预测</th>'+names.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+mat.map((r,i)=>'<tr><th>'+names[i]+'</th>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>';
+}
+function showEvent(seek){
+ benchmark();const e=result.events[Number(el('clips').value)];
+ el('actions').replaceChildren();el('bounds').textContent=e?'起始 '+(e.start+1)+' · 顶点 '+(e.peak+1)+' · 结束 '+(e.end+1)+' 帧':'本段未检出候选';
+ el('scores').textContent=e?e[el('model').value].map((p,i)=>[Object.values(data.labels)[i],p]).sort((a,b)=>b[1]-a[1]).map(([n,p])=>n+' '+(100*p).toFixed(1)+'%').join('　'):'—';
+ if(e){for(const [k,h] of Object.entries(e.actions.hits)){const b=document.createElement('button');b.textContent=result.actionNames[k]+' · '+(h.frame+1)+' 帧';b.onclick=()=>jump(h.frame);el('actions').append(b)}
+ if(!Object.keys(e.actions.hits).length)el('actions').append('未检出达到阈值的动作。');
+ if(e.actions.unavailable.length)el('actions').append(' 数据不足：'+e.actions.unavailable.map(k=>result.actionNames[k]).join('、'))}
+ if(seek)jump(e?e.peak:0);
+}
+el('run').onclick=async()=>{const f=el('file').files[0];if(!f){el('msg').textContent='请先选择视频文件。';return}
+ stop();el('viewer').style.display='none';el('run').disabled=true;el('msg').textContent='正在本机逐帧检测和分类…';
+ try{const res=await fetch('/analyze',{method:'POST',headers:{'X-Video':'1'},body:f});
+ if(!res.ok){const body=await res.json().catch(()=>({}));throw Error(body.error||'分析请求失败（'+res.status+'）')}
+ result=await res.json();el('seek').max=result.frames.length-1;el('clips').replaceChildren();
+ result.events.forEach((e,i)=>el('clips').add(new Option((i+1)+' · 第 '+(e.start+1)+'–'+(e.end+1)+' 帧',i)));
+ el('clips').disabled=!result.events.length;el('viewer').hidden=false;el('viewer').style.display='';showEvent(true);
+ el('msg').textContent=f.name+' · 成功跟踪 '+result.valid+'/'+result.frames.length+' 帧 · '+result.events.length+' 个候选（区域光流峰值定位）';
+ }catch(e){el('msg').textContent=e.message}finally{el('run').disabled=false}};
+el('clips').onchange=()=>showEvent(true);el('model').onchange=()=>showEvent(false);el('seek').oninput=()=>jump(+el('seek').value);
+el('overlay').onchange=draw;el('back').onclick=()=>jump(+el('seek').value-1);el('next').onclick=()=>jump(+el('seek').value+1);
+el('play').onclick=()=>{if(timer){stop();return}if(+el('seek').value===result.frames.length-1)jump(0);
+ el('play').textContent='暂停';timer=setInterval(()=>{if(+el('seek').value===result.frames.length-1){stop();return}el('seek').stepUp();draw()},1000/result.fps)};
+if(location.protocol==='file:'){el('run').disabled=true;el('msg').textContent='双击项目根目录的 start_video.cmd，即可打开支持视频推理的本地界面。'}
+benchmark();
+</script></html>

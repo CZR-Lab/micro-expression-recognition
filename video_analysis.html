@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>微表情视频分析</title>
+<style>
+:root{font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;color:#152f34;background:#eff3f2;accent-color:#007c70}
+*{box-sizing:border-box}body{margin:0}header{background:#16393b;color:white;padding:18px max(5vw,20px);display:flex;align-items:center;justify-content:space-between;gap:16px}
+h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:.04em}h2{font-size:19px}main{max-width:1220px;margin:26px auto;padding:0 20px}
+.filters,.controls,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.filters{margin-bottom:18px}.filters label{display:grid;gap:4px;font-size:13px;color:#476161}
+select,button{font:inherit;border:1px solid #b4c5c2;border-radius:6px;background:white;color:#193b3e;padding:6px 11px;cursor:pointer}
+button:hover,select:hover{border-color:#008476}button:disabled{opacity:.5;cursor:default}.primary{background:#00776b;color:white;border-color:#00776b}
+.layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(295px,1fr);gap:16px}.panel,details{background:white;border:1px solid #d4e0dc;border-radius:12px;padding:19px}
+.line{justify-content:space-between}.stage{background:#1b252c;border-radius:8px;margin:12px 0;position:relative;height:320px;overflow:hidden;color:#b3c6c5}
+.stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;object-position:center}.sub,small{color:#4b6565}.mono,output{font-variant-numeric:tabular-nums}input[type=range]{width:100%;margin:10px 0}
+.bars{margin:15px 0 20px}.bar{display:grid;grid-template-columns:3em 1fr 4em;align-items:center;gap:12px;margin:8px 0}.bar strong{text-align:right;font-variant-numeric:tabular-nums}.track{background:#e6eeeb;height:8px;border-radius:5px;overflow:hidden}.fill{height:100%;background:#81aea8}.first .fill{background:#00776b}
+.result{font-size:28px;color:#006c60;font-weight:700;margin-top:12px}.notes{border-top:1px solid #dfebe7;padding-top:12px}details{margin:15px 0}summary{cursor:pointer;font-weight:700}table{border-collapse:collapse;margin-top:12px;text-align:center}td,th{padding:5px 10px;border-bottom:1px solid #dce5e2}caption{text-align:left;color:#4a6664}.stats{overflow:auto}.controls{gap:7px}.controls select,.controls button{padding:4px 9px}a{color:#007166}
+@media(max-width:800px){.layout{grid-template-columns:1fr}header{flex-wrap:wrap}.stage{height:280px}main{padding:0 12px}td,th{padding:4px}}
+
+header{padding:17px max(20px,calc((100vw - 1180px)/2));background:#fff;color:#16393b;border-bottom:1px solid #d4e0dc}
+h1{font-size:22px}h2{font-size:17px}
+.filters{align-items:end;gap:10px 16px}.filters label{font-weight:600}
+.filters button{color:#006c60}.filters #demo{margin-left:auto}
+.layout{align-items:start;grid-template-columns:minmax(0,1.6fr) minmax(305px,1fr)}
+.right-column{display:grid;gap:12px;min-width:0}
+.panel{min-width:0}.stage{height:clamp(320px,43vh,480px)}
+#range{margin-top:12px;font-size:13px}.result{font-size:25px;margin-top:8px}.bars{margin:10px 0 14px}
+.actions details{border:0;border-top:1px solid #dce6e3;border-radius:0;margin:10px 0 0;padding:9px 0 0}
+.actions details label{display:grid;gap:3px;margin:7px 0}.actions select{min-width:0;max-width:100%}
+.actions small{display:block;margin-top:10px}.actions p{margin:8px 0}
+#actionHits{margin-top:8px}footer{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:24px}
+@media(max-width:800px){.layout{grid-template-columns:minmax(0,1fr)}.filters #demo{margin-left:0}.stage{height:clamp(250px,65vw,340px)}}
+</style></head><body>
+<header><h1>微表情视频分析</h1><a id="openImport" href="import.html">导入视频分析</a></header><main>
+<div class="filters"><label>长视频<select id="seq"></select></label><label>候选区间 · JPG 帧号<select id="event"></select></label>
+<label>表情分类器<select id="model"><option value="fusion8">八时刻融合模型</option><option value="trees">极端随机树</option></select></label>
+<button id="demo">回到演示片段</button><button id="full">查看整段跟踪示例</button></div>
+<div class="layout"><article class="panel"><div class="line"><h2 id="title"></h2><span id="source" class="sub"></span></div>
+<div class="stage"><canvas id="canvas" width="256" height="256" aria-label="所选视频的当前帧"></canvas></div>
+<div class="line mono"><output id="frame"></output><span id="phase"></span></div><input id="slider" type="range" min="0" value="0" aria-label="当前帧">
+<div class="controls"><button id="prev">上一帧</button><button id="play" class="primary">播放</button><button id="next">下一帧</button>
+<select id="speed" aria-label="播放速度"><option value=".25">0.25 倍速</option><option value=".5">0.5 倍速</option><option value="1">原速</option></select>
+<button id="apex">跳到顶点</button><label><input id="points" type="checkbox" checked>关键点与区域</label></div>
+<p id="range" class="sub"></p></article>
+<aside class="right-column"><section class="panel"><div class="line"><h2>六类表情预测</h2><span id="id" class="sub"></span></div><div id="result" class="result"></div>
+<div class="bars" id="bars"></div>
+<div class="notes"><label><input type="checkbox" id="review"> 对照人工标注</label><p id="truth" hidden></p></div></section>
+<section class="panel actions"><h2>面部动作线索</h2>
+<span id="actionStatus" hidden></span><div class="controls" id="actionHits"></div>
+<details><summary>按动作检索全部候选</summary><label>动作 <select id="actionType"></select></label>
+<label>匹配片段 <select id="actionMatch"></select></label> <button id="actionJump">查看动作帧</button></details>
+<small>课程样本缺少陈述真伪标注。动作命中用于逐帧复核，无法据此判定陈述真假。</small>
+<details class="references"><summary>文献依据与检测方法</summary>
+<p>ten Brinke 等（2012）在公开求助录像中比较了眉部和嘴角动作。举眉和轻微微笑在该研究的欺骗组更常见，皱眉和嘴角下拉在真实组更常见。这里用关键点测量相应方向的变化。<a href="https://www.leannetenbrinke.com/uploads/2/1/0/4/21049652/ten_brinke_porter__baker_2012.pdf">阅读研究</a></p>
+<p>Porter 与 ten Brinke（2008）报告不同情绪掩饰任务中的眨眼频率变化方向不同。本项目只检测眼睑开度减小，一次命中可能来自眨眼、眯眼或跟踪误差。<a href="https://doi.org/10.1111/j.1467-9280.2008.02116.x">阅读研究</a></p>
+<p>测量使用对齐后的 68 点，以双眼外角间距归一化。取候选前最多 6 帧的中位数作基线，每个动作至少需要 3 个有效基线帧。项目设定的触发条件为连续两帧的同向变化均达到眼外角间距的 1.2%，且达到基线中位绝对偏差的 4.45 倍。按钮跳到两帧共同变化最强的一对中幅度较大的帧。</p></details></section></aside></div>
+<details><summary>实验结果与混淆矩阵</summary><div id="stats" class="stats"></div></details>
+<footer><a href="fusion8.csv" download>导出八时刻模型预测</a><a href="trees.csv" download>导出极端随机树预测</a></footer>
+</main><script src="analysis.js"></script><script>
+const $=id=>document.getElementById(id),labels=Object.keys(data.labels),pct=n=>(100*n).toFixed(1)+'%';
+const images=new Map(); let event,full=false,timer,drawId=0;
+const demo=data.events.filter(e=>e.truth===labels[e.models.fusion8.indexOf(Math.max(...e.models.fusion8))]).sort((a,b)=>Number(b.iou)-Number(a.iou))[0];
+for(const seq of Object.keys(data.sequences).sort()) $('seq').add(new Option(seq,seq));
+function image(url){if(!images.has(url)){const im=new Image();images.set(url,new Promise((ok,fail)=>{im.onload=()=>ok(im);im.onerror=fail;im.src=url}));}return images.get(url)}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='播放'}
+function current(){return Number($('slider').value)}
+async function draw(){
+ const version=++drawId, seq=$('seq').value, info=data.sequences[seq], i=current(), c=$('canvas'), ctx=c.getContext('2d');
+ $('prev').disabled=i===0;$('next').disabled=i>=Number($('slider').max);
+ if(!full&&!event){
+   c.width=c.height=256;$('phase').textContent='本段未检出候选';
+   $('frame').textContent=info.preview?'预览 · JPG '+info.preview:'本段没有可用预览';
+   if(info.preview){const im=await image('media/preview_'+seq+'.jpg');if(version===drawId)ctx.drawImage(im,0,0)}
+   return
+ }
+ const idx=full?i:event.first+i;
+ $('frame').textContent=full?'视频第 '+(i+1)+' / '+info.total+' 帧':'JPG '+event.names[i]+' · 视频索引 '+idx;
+ $('phase').textContent=(!event?'':idx===event.apex?'顶点帧':idx===event.onset?'起始帧':idx===event.offset?'结束帧':idx>=event.onset&&idx<=event.offset?'候选区间内':'候选区间外');
+ try{
+ const im=await image('media/'+(full?'full_'+Math.floor(i/24):event.id)+'.jpg');if(version!==drawId)return;
+ if(full){const w=im.width/6,h=im.height/4;c.width=w;c.height=h;ctx.drawImage(im,i%6*w,Math.floor(i%24/6)*h,w,h,0,0,w,h);return}
+ c.width=256;c.height=256;ctx.drawImage(im,i*256,0,256,256,0,0,256,256);
+ if($('points').checked){ctx.strokeStyle='#58dac4';ctx.lineWidth=1;for(const [x,y,r,b] of Object.values(info.boxes))ctx.strokeRect(x,y,r-x,b-y);
+ ctx.fillStyle='#ffe18d';for(const [x,y] of event.points[i]){ctx.beginPath();ctx.arc(x,y,1.45,0,2*Math.PI);ctx.fill()}}
+ }catch(err){if(version===drawId){stop();$('frame').textContent='读取画面失败，请确认 media 文件夹与界面位于同一目录。'}}
+}
+function stats(){
+ const m=$('model').value, s=data.metrics.find(x=>x.method===m),mat=data.matrix[m];
+ const total=mat.flat().reduce((a,b)=>a+b,0),correct=mat.reduce((a,r,i)=>a+r[i],0);
+ const mf=mat.reduce((a,r,i)=>a+2*r[i]/(r.reduce((x,y)=>x+y,0)+mat.reduce((x,y)=>x+y[i],0)),0)/mat.length;
+ $('stats').innerHTML='<p>26 段长视频 · 2 位被试 · '+s.annotated+' 个人工事件。98 个候选中定位命中 '+s.matched+' 个，其中 '+s.joint_hits+' 个表情也判对。定位 F1 '+pct(s.localization_f1)+'，端到端 F1 '+pct(s.joint_f1)+'。</p><p>人工裁好的短片测试集：'+correct+' / '+total+' 判对，准确率 '+pct(correct/total)+'，宏平均 F1 '+pct(mf)+'。</p><table><caption>短片测试 · 行为人工类别，列为预测类别</caption><tr><th>真实／预测</th>'+Object.values(data.labels).map(l=>'<th>'+l+'</th>').join('')+'</tr>'+mat.map((r,i)=>'<tr><th>'+data.labels[labels[i]]+'</th>'+r.map(n=>'<td>'+n+'</td>').join('')+'</tr>').join('')+'</table>';
+}
+function prediction(){
+ stats();$('truth').hidden=!$('review').checked;
+ if(!event){$('bars').replaceChildren();$('result').textContent='无候选';$('id').textContent=$('truth').textContent='';return}
+ const m=$('model').value,p=event.models[m],order=labels.map((_,i)=>i).sort((a,b)=>p[b]-p[a]);
+ $('id').textContent=event.id;$('result').textContent=data.labels[labels[order[0]]]+'　'+pct(p[order[0]]);
+ $('bars').innerHTML=order.map((k,i)=>'<div class="bar '+(i?'':'first')+'"><span>'+data.labels[labels[k]]+'</span><div class="track"><div class="fill" style="width:'+pct(p[k])+'"></div></div><strong>'+pct(p[k])+'</strong></div>').join('');
+ $('truth').textContent=event.truth?'人工标注：'+data.labels[event.truth]+'，JPG '+event.human.join('–')+'。区间 IoU '+pct(event.iou)+'。':'按 IoU ≥ 0.5 的一对一规则，这个候选没有匹配到人工事件。';
+}
+function selectEvent(){
+ stop();event=data.events.find(e=>e.id===$('event').value);const info=data.sequences[$('seq').value];
+ $('title').textContent=full?'整段视频 · 跟踪与对齐':'候选回放';
+ $('source').textContent=event?(event.source==='temporal'?'时序模型补入':'区域峰值定位'):'';
+ $('slider').max=full?info.total-1:event?event.names.length-1:0;
+ $('slider').value=event?(full?event.apex:event.apex-event.first):0;
+ $('range').textContent=event?'预测起始 / 顶点 / 结束 JPG：'+[event.onset,event.apex,event.offset].map(x=>event.names[x-event.first]).join(' / '):'';
+ $('apex').disabled=!event;$('points').disabled=full;$('play').disabled=$('slider').disabled=!event&&!full;
+ prediction();showActions();draw();
+}
+function sequence(id){const rows=data.events.filter(e=>e.seq===$('seq').value);$('event').replaceChildren();
+ for(const e of rows)$('event').add(new Option(e.id.slice(-3)+'　'+e.names[e.onset-e.first]+'–'+e.names[e.offset-e.first],e.id));
+ if(id)$('event').value=id;$('event').disabled=!rows.length;selectEvent()}
+function move(i){$('slider').value=i;draw()}
+$('seq').onchange=()=>{full=false;sequence()};$('event').onchange=selectEvent;$('model').onchange=prediction;$('review').onchange=prediction;$('points').onchange=draw;
+$('slider').oninput=()=>{stop();draw()};$('prev').onclick=()=>{stop();move(current()-1)};$('next').onclick=()=>{stop();move(current()+1)};
+$('apex').onclick=()=>{stop();move(full?event.apex:event.apex-event.first)};
+function play(){if(timer){stop();return}if(current()>=Number($('slider').max))move(0);
+ $('play').textContent='暂停';timer=setInterval(()=>{if(current()>=Number($('slider').max)){stop();return}move(current()+1)},1000/(data.sequences[$('seq').value].fps*Number($('speed').value)))}
+$('play').onclick=play;$('speed').onchange=()=>{if(timer){stop();play()}};
+$('demo').onclick=()=>{full=false;$('model').value='fusion8';$('seq').value=demo.seq;sequence(demo.id)};
+$('full').onclick=()=>{full=true;$('seq').value=data.fullSeq;sequence()};
+function showActions(){
+ const box=$('actionHits');
+ box.replaceChildren();
+ const result=event?.actions;
+ $('actionStatus').textContent=event?event.id:'无候选';
+ if(!result)return;
+ for(const [key,hit] of Object.entries(result.hits)){
+   const button=document.createElement('button');
+   button.textContent=data.actionNames[key]+' · JPG '+hit.jpg;
+   button.title='相对基线变化：眼外角间距的 '+hit.amplitude+'%';
+   button.onclick=()=>{stop();move(full?hit.frame:hit.frame-event.first)};
+   box.append(button);
+ }
+ if(!box.children.length)box.textContent='可评估动作均未达到阈值。';
+ if(result.unavailable.length)box.append(' 数据不足：'+result.unavailable.map(k=>data.actionNames[k]).join('、'));
+}
+function searchActions(){
+ const key=$('actionType').value;
+ const matches=data.events.filter(e=>e.actions.hits[key]).sort((a,b)=>b.actions.hits[key].amplitude-a.actions.hits[key].amplitude);
+ $('actionMatch').replaceChildren();
+ for(const e of matches)$('actionMatch').add(new Option(e.seq+' · '+e.id+' · JPG '+e.actions.hits[key].jpg,e.id));
+ $('actionJump').disabled=!matches.length;
+}
+for(const [key,name] of Object.entries(data.actionNames)){
+ const count=data.events.filter(e=>e.actions.hits[key]).length;
+ $('actionType').add(new Option(name+'（'+count+'）',key));
+}
+$('actionType').onchange=searchActions;
+$('actionJump').onclick=()=>{
+ const e=data.events.find(e=>e.id===$('actionMatch').value);
+ full=false;$('seq').value=e.seq;sequence(e.id);move(e.actions.hits[$('actionType').value].frame-e.first);
+};
+searchActions();$('demo').click();
+</script></body></html>
