@@ -1,12 +1,13 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>导入视频分析</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:24px;font:16px/1.55 "Microsoft YaHei",sans-serif;background:#eff3f2;color:#173a3a}header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:24px}h2{font-size:18px}section,details{background:white;border:1px solid #d4dfdc;border-radius:12px;padding:16px;margin:12px 0}button,select,input{font:inherit;max-width:100%}button,select{padding:5px 9px}a{color:#007568}canvas{width:100%;height:340px;object-fit:contain;background:#192529;border-radius:8px}input[type=range]{width:100%}.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}#msg{display:block;margin-top:8px}td,th{padding:4px;text-align:center}table{font-size:14px}@media(max-width:760px){.grid{display:block}body{padding:12px}}
+#prediction{font-size:19px;font-weight:700;color:#00695f;margin:12px 0}#scores{list-style:none;padding:0;margin:0}#scores li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px solid #edf2f0;font-variant-numeric:tabular-nums}
 </style>
 <header><h1>导入视频分析</h1><a href="index.html">查看课程样本</a></header>
 <section><div class="row"><input type="file" id="file" accept="video/*,.avi,.mkv"><button id="run">分析视频</button></div><output id="msg" aria-live="polite">选择单人正面短视频，最多 3000 帧、150 MiB。</output></section>
 <section><h2>直接试用示例</h2><div class="row" id="examples"></div><small>点击示例即可运行完整的视频分析。</small></section>
 <div class="grid" id="viewer" hidden style="display:none"><section><canvas id="screen" width="256" height="256"></canvas><output id="position"></output><input id="seek" type="range" min="0" value="0"><div class="row"><button id="back">上一帧</button><button id="play">播放</button><button id="next">下一帧</button><label><input type="checkbox" checked id="overlay">关键点与区域</label></div></section>
-<section><h2>自动候选区间</h2><select id="clips" aria-label="候选区间"></select><p id="bounds"></p><h2>六类表情预测</h2><select id="model"><option value="fusion8">八时刻融合</option><option value="trees">极端随机树</option></select><p id="scores"></p><h2>面部动作线索</h2><div id="actions"></div><small>动作供逐帧复核，无法据此判定陈述真假。</small></section></div>
+<section><h2>自动候选区间</h2><select id="clips" aria-label="候选区间"></select><p id="bounds"></p><h2>六类表情预测</h2><select id="model"><option value="fusion8">区域查询 CNN ＋ 传统分类器集成</option><option value="trees">极端随机树</option></select><p id="prediction" aria-live="polite"></p><ol id="scores"></ol><h2>面部动作线索</h2><div id="actions"></div></section></div>
 <details><summary>课程测试集指标与混淆矩阵</summary><article id="stats"></article></details>
 <script src="analysis.js"></script><script>
 const el=id=>document.getElementById(id);let result,timer,serial=0;
@@ -28,7 +29,15 @@ function benchmark(){
 function showEvent(seek){
  benchmark();const e=result.events[Number(el('clips').value)];
  el('actions').replaceChildren();el('bounds').textContent=e?'起始 '+(e.start+1)+' · 顶点 '+(e.peak+1)+' · 结束 '+(e.end+1)+' 帧':'本段未检出候选';
- el('scores').textContent=e?e[el('model').value].map((p,i)=>[Object.values(data.labels)[i],p]).sort((a,b)=>b[1]-a[1]).map(([n,p])=>n+' '+(100*p).toFixed(1)+'%').join('　'):'—';
+ const ranked=e?e[el('model').value].map((score,i)=>({name:Object.values(data.labels)[i],score})).sort((a,b)=>b.score-a.score):[];
+ const percent=score=>(100*score).toFixed(1)+'%';
+ el('prediction').textContent=ranked.length?'预测结果 · '+ranked[0].name+' '+percent(ranked[0].score):'暂无预测结果';
+ el('scores').replaceChildren();
+ for(const {name,score} of ranked){
+   const row=document.createElement('li'), label=document.createElement('span'), value=document.createElement('span');
+   label.textContent=name;value.textContent=percent(score);
+   row.append(label,value);el('scores').append(row);
+ }
  if(e){for(const [k,h] of Object.entries(e.actions.hits)){const b=document.createElement('button');b.textContent=result.actionNames[k]+' · '+(h.frame+1)+' 帧';b.onclick=()=>jump(h.frame);el('actions').append(b)}
  if(!Object.keys(e.actions.hits).length)el('actions').append('未检出达到阈值的动作。');
  if(e.actions.unavailable.length)el('actions').append(' 数据不足：'+e.actions.unavailable.map(k=>result.actionNames[k]).join('、'))}
