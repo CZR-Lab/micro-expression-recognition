@@ -4,6 +4,7 @@
 </style>
 <header><h1>导入视频分析</h1><a href="index.html">查看课程样本</a></header>
 <section><div class="row"><input type="file" id="file" accept="video/*,.avi,.mkv"><button id="run">分析视频</button></div><output id="msg" aria-live="polite">选择单人正面短视频，最多 3000 帧、150 MiB。</output></section>
+<section><h2>直接试用示例</h2><div class="row" id="examples"></div><small>点击示例即可运行完整的视频分析。</small></section>
 <div class="grid" id="viewer" hidden style="display:none"><section><canvas id="screen" width="256" height="256"></canvas><output id="position"></output><input id="seek" type="range" min="0" value="0"><div class="row"><button id="back">上一帧</button><button id="play">播放</button><button id="next">下一帧</button><label><input type="checkbox" checked id="overlay">关键点与区域</label></div></section>
 <section><h2>自动候选区间</h2><select id="clips" aria-label="候选区间"></select><p id="bounds"></p><h2>六类表情预测</h2><select id="model"><option value="fusion8">八时刻融合</option><option value="trees">极端随机树</option></select><p id="scores"></p><h2>面部动作线索</h2><div id="actions"></div><small>动作供逐帧复核，无法据此判定陈述真假。</small></section></div>
 <details><summary>课程测试集指标与混淆矩阵</summary><article id="stats"></article></details>
@@ -33,19 +34,43 @@ function showEvent(seek){
  if(e.actions.unavailable.length)el('actions').append(' 数据不足：'+e.actions.unavailable.map(k=>result.actionNames[k]).join('、'))}
  if(seek)jump(e?e.peak:0);
 }
-el('run').onclick=async()=>{const f=el('file').files[0];if(!f){el('msg').textContent='请先选择视频文件。';return}
- stop();el('viewer').style.display='none';el('run').disabled=true;el('msg').textContent='正在本机逐帧检测和分类…';
- try{const res=await fetch('/analyze',{method:'POST',headers:{'X-Video':'1'},body:f});
+async function analyzeVideo(name, getVideo){
+ const controls=[el('run'),...el('examples').querySelectorAll('button')];
+ controls.forEach(button=>button.disabled=true);
+ stop();el('viewer').style.display='none';el('msg').textContent='正在本机分析 '+name+'…';
+ try{const res=await fetch('/analyze',{method:'POST',headers:{'X-Video':'1'},body:await getVideo()});
  if(!res.ok){const body=await res.json().catch(()=>({}));throw Error(body.error||'分析请求失败（'+res.status+'）')}
  result=await res.json();el('seek').max=result.frames.length-1;el('clips').replaceChildren();
  result.events.forEach((e,i)=>el('clips').add(new Option((i+1)+' · 第 '+(e.start+1)+'–'+(e.end+1)+' 帧',i)));
  el('clips').disabled=!result.events.length;el('viewer').hidden=false;el('viewer').style.display='';showEvent(true);
- el('msg').textContent=f.name+' · 成功跟踪 '+result.valid+'/'+result.frames.length+' 帧 · '+result.events.length+' 个候选（区域光流峰值定位）';
- }catch(e){el('msg').textContent=e.message}finally{el('run').disabled=false}};
+ el('msg').textContent=name+' · 成功跟踪 '+result.valid+'/'+result.frames.length+' 帧 · '+result.events.length+' 个候选（区域光流峰值定位）';
+ }catch(e){el('msg').textContent=e.message}finally{controls.forEach(button=>button.disabled=false)}
+}
+el('run').onclick=()=>{
+ const file=el('file').files[0];
+ if(!file){el('msg').textContent='请先选择视频文件。';return}
+ return analyzeVideo(file.name,()=>file);
+};
 el('clips').onchange=()=>showEvent(true);el('model').onchange=()=>showEvent(false);el('seek').oninput=()=>jump(+el('seek').value);
 el('overlay').onchange=draw;el('back').onclick=()=>jump(+el('seek').value-1);el('next').onclick=()=>jump(+el('seek').value+1);
 el('play').onclick=()=>{if(timer){stop();return}if(+el('seek').value===result.frames.length-1)jump(0);
  el('play').textContent='暂停';timer=setInterval(()=>{if(+el('seek').value===result.frames.length-1){stop();return}el('seek').stepUp();draw()},1000/result.fps)};
-if(location.protocol==='file:'){el('run').disabled=true;el('msg').textContent='双击项目根目录的 start_video.cmd，即可打开支持视频推理的本地界面。'}
+const examples=[
+ ['sub11-4','示例 1 · 面部动作演示'],
+ ['sub08-2','示例 2 · 快速演示'],
+ ['sub09-1','示例 3 · 多候选演示']
+];
+const localFile=location.protocol==='file:';
+for(const [id,label] of examples){
+ const button=document.createElement('button');
+ button.textContent=label;button.title=id+'.mp4';button.disabled=localFile;
+ button.onclick=()=>analyzeVideo(id+'.mp4',async()=>{
+   const response=await fetch('samples/'+id+'.mp4');
+   if(!response.ok)throw Error('缺少本地示例 '+id+'.mp4，请把视频放入 results/final_v3/samples。');
+   return response.blob();
+ });
+ el('examples').append(button);
+}
+if(localFile){el('run').disabled=true;el('msg').textContent='双击项目根目录的 start_video.cmd，即可打开支持视频推理的本地界面。'}
 benchmark();
 </script></html>

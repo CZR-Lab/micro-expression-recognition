@@ -10,5 +10,7 @@
 
 Windows 上的本地推理入口是 `start_video.cmd`。运行需按[交付说明](交付说明.md)放好本地运行时、模型和 GUI 资源。GitHub 仓库提供源代码及汇总指标，完整运行材料见课程交付包。
 
+导入页支持选择自己的短视频，也可直接点击三个示例按钮。示例取自本地另备的 `me-cuts.zip`。把其中的 `sub11-4.mp4`、`sub08-2.mp4` 和 `sub09-1.mp4` 放入 `results/final_v3/samples/` 即可使用。
+
 - [历版分类实验汇总](results/classification_method_comparison.csv)
 - [第三版定位和分类评估](results/final_v3/comparison.csv)
